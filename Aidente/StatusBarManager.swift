@@ -277,11 +277,9 @@ final class StatusBarManager: NSObject, NSWindowDelegate {
         popoverPanel = panel
         viewModel.menuWillOpen()
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self, weak panel] _ in
-            guard MainActor.assumeIsolated({ !PopoverEditorState.shared.isTrackingNativeMenu }) else { return }
             let point = NSEvent.mouseLocation
             Task { @MainActor in
-                guard let self, let panel, self.popoverPanel === panel,
-                      !PopoverEditorState.shared.isTrackingNativeMenu else { return }
+                guard let self, let panel, self.popoverPanel === panel else { return }
                 // Status-item mouseDown must be left to its mouseUp toggle.
                 guard !panel.frame.contains(point), !self.isPointerOverStatusItem(at: point) else { return }
                 self.dismissMenu()
@@ -289,7 +287,6 @@ final class StatusBarManager: NSObject, NSWindowDelegate {
         }
         localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self, weak panel] event in
             MainActor.assumeIsolated {
-                guard !PopoverEditorState.shared.isTrackingNativeMenu else { return }
                 if self?.isPointerOverStatusItem() == true { return }
                 if let window = event.window, window !== panel,
                    window.sheetParent !== panel, window.parent !== panel,
@@ -491,7 +488,7 @@ private final class StatusPopoverPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
     override func cancelOperation(_ sender: Any?) {
-        if !PopoverEditorState.shared.consumeMenuEscape(NSApp.currentEvent) { onEscape?() }
+        onEscape?()
     }
 }
 

@@ -7,34 +7,9 @@ import AidenteShared
     static let shared = PopoverEditorState()
     var isEditing = false
     var isAddingWidget = false
-    private var trackedMenu: NSMenu?
-    private var lastMenuTrackingInterval: ClosedRange<TimeInterval>?
-    var isTrackingNativeMenu: Bool { trackedMenu != nil }
     var requestOpen: (() -> Void)?
     var updateSize: (() -> Void)?
     func beginEditing() { isEditing = true; requestOpen?() }
-
-    func track(_ menu: NSMenu, at screenPoint: NSPoint) {
-        guard trackedMenu == nil else { return }
-        let started = ProcessInfo.processInfo.systemUptime
-        trackedMenu = menu
-        defer {
-            lastMenuTrackingInterval = started...ProcessInfo.processInfo.systemUptime
-            trackedMenu = nil
-        }
-        menu.popUp(positioning: nil, at: screenPoint, in: nil)
-    }
-
-    func consumeMenuEscape(_ event: NSEvent?) -> Bool {
-        if let trackedMenu {
-            trackedMenu.cancelTracking()
-            return true
-        }
-        // AppKit can forward the same key to the panel after the menu exits.
-        // A fresh Esc must still close the parent panel.
-        guard let event, event.type == .keyDown, event.keyCode == 53 else { return false }
-        return lastMenuTrackingInterval?.contains(event.timestamp) == true
-    }
 }
 
 @MainActor enum PopoverLayout {
@@ -106,6 +81,7 @@ struct DashboardPopoverView: View {
                     .onLongPressGesture(minimumDuration: 0.5) { editor.isEditing = true }
                 Spacer(minLength: 4)
                 Button {
+                    dismissOptions()
                     editor.isEditing.toggle()
                 } label: {
                     Label(AidenteL10n.t(editor.isEditing ? "完成" : "自定义", editor.isEditing ? "Done" : "Customize"),
@@ -293,10 +269,7 @@ struct DashboardPopoverView: View {
             ScrollView { optionsRows }.frame(maxHeight: .infinity)
         }
         .frame(width: 214)
-        .padding(4)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(0.12)) }
-        .shadow(color: .black.opacity(0.26), radius: 9, y: 3)
+        .modifier(DashboardOptionsSurface())
         .focusable()
         .focusEffectDisabled()
         .focused($optionsFocused)
@@ -341,25 +314,10 @@ struct DashboardPopoverView: View {
 
     private func optionsRow(_ title: String, checked: Bool = false, trailingIcon: String? = nil,
                             closesMenu: Bool = true, action: @escaping () -> Void) -> some View {
-        Button {
+        DashboardOptionRow(title: title, checked: checked, trailingIcon: trailingIcon) {
             if closesMenu { dismissOptions() }
             action()
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 9, weight: .semibold))
-                    .opacity(checked ? 1 : 0)
-                    .accessibilityHidden(true)
-                Text(title)
-                Spacer(minLength: 8)
-                if let trailingIcon { Image(systemName: trailingIcon).font(.system(size: 9)) }
-            }
-            .padding(.horizontal, 6)
-            .frame(minHeight: 23)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(DashboardOptionRowStyle())
-        .accessibilityAddTraits(checked ? .isSelected : [])
     }
 
     private func dismissOptions() {
@@ -427,6 +385,8 @@ struct EnergyAppsWidget: View {
     @Environment(\.accessibilityReduceMotion) private var reduceHoverMotion
     @State private var hoveredApp: String?
     @State private var hoveringList = false
+    @State private var showingScope = false
+    @FocusState private var scopeFocused: Bool
     @State private var interactionID = UUID()
     @Default(.showAllRunningApps) private var showAll
     var body: some View {
@@ -437,11 +397,17 @@ struct EnergyAppsWidget: View {
                     Text("\(viewModel.topEnergyApps.count)").font(.caption2).foregroundStyle(.secondary)
                 }
                 Spacer()
-                DashboardMenuButton(symbol: "line.3.horizontal.decrease", label: AidenteL10n.t("App 列表显示范围", "App List Scope")) { menu, target in
-                    menu.addItem(target.item(AidenteL10n.t("所有运行中的 App", "All Running Apps"), checked: showAll) { showAll = true })
-                    menu.addItem(target.item(AidenteL10n.t("仅高能耗 App", "Significant Energy Only"), checked: !showAll) { showAll = false })
-                }.frame(width: 28, height: 24)
-                    .help(AidenteL10n.t("按名称固定排序，不按功率换位；鼠标停留时固定名单，离开后更新。所有运行中的 App 包括空闲应用，后台进程可在能源使用设置中选择。", "Names stay in alphabetical order. Hover holds the list while readings update. All Running Apps includes idle apps; background processes are optional in Energy Use settings."))
+                Button {
+                    showingScope.toggle()
+                } label: {
+                    Image(systemName: "line.3.horizontal.decrease").font(.system(size: 13))
+                        .frame(width: 28, height: 24)
+                        .contentShape(Rectangle())
+                        .background(.tint.opacity(showingScope ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 5))
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(AidenteL10n.t("App 列表显示范围", "App List Scope"))
+                .help(AidenteL10n.t("按名称固定排序，不按功率换位；鼠标停留时固定名单，离开后更新。所有运行中的 App 包括空闲应用，后台进程可在能源使用设置中选择。", "Names stay in alphabetical order. Hover holds the list while readings update. All Running Apps includes idle apps; background processes are optional in Energy Use settings."))
             }
             Text(AidenteL10n.t("App 功率为进程能耗估算，不等于电脑总功率，也不作为整机分流。", "App watts are process estimates, not total Mac power or a hardware power breakdown."))
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -503,6 +469,9 @@ struct EnergyAppsWidget: View {
                 }
             }
         }.frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+        .overlay(alignment: .topTrailing) {
+            if showingScope { scopeOptions.padding(.top, 26) }
+        }
         .onHover { hovering in
             hoveringList = hovering
             AppListInteractionState.shared.update(interactionID, active: hovering || showingQuitConfirmation)
@@ -521,6 +490,26 @@ struct EnergyAppsWidget: View {
                 ? AidenteL10n.t("未保存的内容会丢失。", "Unsaved changes will be lost.")
                 : AidenteL10n.t("应用可能要求你保存内容。若未退出，列表会提供查看和重试入口。", "The app may ask you to save. If it stays open, the list will offer Show App and Retry.")))
         }
+    }
+
+    private var scopeOptions: some View {
+        VStack(spacing: 1) {
+            DashboardOptionRow(title: AidenteL10n.t("所有运行中的 App", "All Running Apps"), checked: showAll) {
+                showingScope = false
+                showAll = true
+            }
+            DashboardOptionRow(title: AidenteL10n.t("仅高能耗 App", "Significant Energy Only"), checked: !showAll) {
+                showingScope = false
+                showAll = false
+            }
+        }
+        .frame(width: 174)
+        .modifier(DashboardOptionsSurface())
+        .focusable()
+        .focusEffectDisabled()
+        .focused($scopeFocused)
+        .onAppear { scopeFocused = true }
+        .onExitCommand { showingScope = false }
     }
 }
 
@@ -686,100 +675,38 @@ private struct DashboardOptionRowStyle: ButtonStyle {
     }
 }
 
-/// An AppKit menu anchored to the actual button, including in a nonactivating panel.
-private struct DashboardMenuButton: NSViewRepresentable {
-    let symbol: String
-    let label: String
-    let populate: (NSMenu, Coordinator) -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(populate: populate) }
-
-    func makeNSView(context: Context) -> MenuButton {
-        let button = MenuButton()
-        button.isBordered = false
-        button.imagePosition = .imageOnly
-        button.wantsLayer = true
-        button.layer?.cornerRadius = 5
-        button.target = context.coordinator
-        button.action = #selector(Coordinator.open(_:))
-        return button
+private struct DashboardOptionsSurface: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(4)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(0.12)) }
+            .shadow(color: .black.opacity(0.26), radius: 9, y: 3)
     }
+}
 
-    func updateNSView(_ button: MenuButton, context: Context) {
-        context.coordinator.populate = populate
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
-        button.toolTip = label
-        button.setAccessibilityLabel(label)
-        button.isEnabled = context.environment.isEnabled
-    }
+private struct DashboardOptionRow: View {
+    let title: String
+    var checked = false
+    var trailingIcon: String?
+    let action: () -> Void
 
-    final class MenuButton: NSButton {
-        private var tracking: NSTrackingArea?
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-        override func updateTrackingAreas() {
-            super.updateTrackingAreas()
-            if let tracking { removeTrackingArea(tracking) }
-            let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
-            addTrackingArea(area)
-            tracking = area
-        }
-        override func mouseEntered(with event: NSEvent) {
-            contentTintColor = .controlAccentColor
-            layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.13).cgColor
-        }
-        override func mouseExited(with event: NSEvent) {
-            contentTintColor = nil
-            layer?.backgroundColor = nil
-        }
-    }
-
-    @MainActor final class Coordinator: NSObject {
-        private final class Choice: NSObject {
-            let action: () -> Void
-            init(_ action: @escaping () -> Void) { self.action = action }
-        }
-        var populate: (NSMenu, Coordinator) -> Void
-        init(populate: @escaping (NSMenu, Coordinator) -> Void) { self.populate = populate }
-
-        func item(_ title: String, checked: Bool = false, action: @escaping () -> Void) -> NSMenuItem {
-            let item = NSMenuItem(title: title, action: #selector(select(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = Choice(action)
-            item.state = checked ? .on : .off
-            return item
-        }
-
-        @objc func select(_ item: NSMenuItem) {
-            let action = (item.representedObject as? Choice)?.action
-            DispatchQueue.main.async { action?() }
-        }
-
-        @objc func open(_ button: NSButton) {
-            // Start native menu tracking after AppKit finishes the button's mouse-up.
-            DispatchQueue.main.async { [weak self, weak button] in
-                guard let self, let button else { return }
-                self.presentMenu(from: button)
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 9, weight: .semibold))
+                    .opacity(checked ? 1 : 0)
+                    .accessibilityHidden(true)
+                Text(title)
+                Spacer(minLength: 8)
+                if let trailingIcon { Image(systemName: trailingIcon).font(.system(size: 9)) }
             }
+            .padding(.horizontal, 6)
+            .frame(minHeight: 23)
+            .contentShape(Rectangle())
         }
-
-        private func presentMenu(from button: NSButton) {
-            let editor = PopoverEditorState.shared
-            guard !editor.isTrackingNativeMenu, button.isEnabled,
-                  let window = button.window, window.isVisible, window.isOnActiveSpace else { return }
-            let menu = NSMenu()
-            populate(menu, self)
-            let anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
-            let screen = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? anchor
-            let opensAbove = anchor.minY - screen.minY < menu.size.height + 6
-                && screen.maxY - anchor.maxY > anchor.minY - screen.minY
-            let upperY = anchor.maxY + menu.size.height + 3
-            let screenPoint = NSPoint(
-                x: max(screen.minX + 6, anchor.maxX - menu.size.width),
-                y: opensAbove ? min(screen.maxY - 3, upperY) : anchor.minY - 3
-            )
-            // Position from the button, without tying menu tracking to the
-            // inactive app that owns a nonactivating status panel.
-            editor.track(menu, at: screenPoint)
-        }
+        .buttonStyle(DashboardOptionRowStyle())
+        .accessibilityAddTraits(checked ? .isSelected : [])
     }
 }
