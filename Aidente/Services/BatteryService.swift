@@ -97,6 +97,13 @@ class BatteryService {
     private var lastTemperatureSampleDate: Date?
     private(set) var lastPowerSampleDate: Date?
 
+    var freshBatteryTemperature: Double? {
+        guard let lastTemperatureSampleDate,
+              (-1...30).contains(Date().timeIntervalSince(lastTemperatureSampleDate)),
+              metrics.batteryTemperature.isFinite, metrics.batteryTemperature > 0 else { return nil }
+        return metrics.batteryTemperature
+    }
+
     func loadCapabilities() async {
         do {
             let capabilities: DeviceCapabilities = try await withCheckedThrowingContinuation { continuation in

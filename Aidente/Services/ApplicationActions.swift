@@ -7,8 +7,8 @@ import OSLog
     static let shared = ApplicationActions()
     private let logger = Logger(subsystem: "com.aidente.app", category: "Automation")
     private var handler: ((String, Int?) async throws -> Void)?
-    private var query: ((String) -> String)?
-    func configure(handler: @escaping (String, Int?) async throws -> Void, query: @escaping (String) -> String) {
+    private var query: ((String) throws -> String)?
+    func configure(handler: @escaping (String, Int?) async throws -> Void, query: @escaping (String) throws -> String) {
         self.handler = handler; self.query = query
     }
     func waitUntilReady() async throws {
@@ -29,9 +29,8 @@ import OSLog
     func read(_ name: String) async throws -> String {
         try await waitUntilReady()
         logger.notice("AUTOMATION_QUERY \(name, privacy: .public)")
-        let value = query?(name) ?? ""
-        if name == "temperature", (Double(value) ?? 0) <= 0 { throw XPCError.commandFailed("Battery temperature is unavailable") }
-        return value
+        guard let query else { throw XPCError.helperUnavailable }
+        return try query(name)
     }
     func energy(_ mode: EnergyMode) async throws {
         await EnergyModeService.shared.refreshNow()

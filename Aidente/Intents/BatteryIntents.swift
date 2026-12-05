@@ -139,24 +139,27 @@ struct GetBatteryPercentageIntent: AppIntent {
     static var title: LocalizedStringResource = "获取电池电量"
     static var openAppWhenRun = true
     func perform() async throws -> some IntentResult & ReturnsValue<Int> {
-        let value = try await ApplicationActions.shared.read("percentage")
-        return .result(value: Int(value) ?? 0)
+        let reading = try await ApplicationActions.shared.read("percentage")
+        guard let value = Int(reading) else { throw XPCError.commandFailed("Invalid battery percentage reading") }
+        return .result(value: value)
     }
 }
 struct GetChargeLimitIntent: AppIntent {
     static var title: LocalizedStringResource = "获取充电上限"
     static var openAppWhenRun = true
     func perform() async throws -> some IntentResult & ReturnsValue<Int> {
-        let value = try await ApplicationActions.shared.read("limit")
-        return .result(value: Int(value) ?? 0)
+        let reading = try await ApplicationActions.shared.read("limit")
+        guard let value = Int(reading) else { throw XPCError.commandFailed("Invalid battery limit reading") }
+        return .result(value: value)
     }
 }
 struct GetTemperatureIntent: AppIntent {
     static var title: LocalizedStringResource = "获取电池温度"
     static var openAppWhenRun = true
     func perform() async throws -> some IntentResult & ReturnsValue<Double> {
-        let value = try await ApplicationActions.shared.read("temperature")
-        return .result(value: Double(value) ?? -1)
+        let reading = try await ApplicationActions.shared.read("temperature")
+        guard let value = Double(reading) else { throw XPCError.commandFailed("Invalid battery temperature reading") }
+        return .result(value: value)
     }
 }
 struct GetStateIntent: AppIntent {

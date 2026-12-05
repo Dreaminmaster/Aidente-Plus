@@ -266,13 +266,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
             try await self.chargeManager.waitForControlRequest(requiresDischarge: command == "discharge")
         }, query: { [weak self] name in
-            guard let self else { return "" }
+            guard let self else { throw XPCError.helperUnavailable }
             switch name {
-            case "percentage": return String(self.batteryService.metrics.batteryPercentage)
-            case "limit": return String(self.viewModel.effectiveChargeLimit)
-            case "temperature": return String(self.batteryService.metrics.batteryTemperature)
-            case "state": return self.chargeManager.automationStateCode
-            default: return ""
+            case "percentage":
+                return String(try SMCBattery.macOSPercentage())
+            case "limit":
+                return String(self.viewModel.effectiveChargeLimit)
+            case "temperature":
+                guard let temperature = self.batteryService.freshBatteryTemperature else {
+                    throw XPCError.commandFailed(AidenteL10n.t("暂时无法读取电池温度。", "Battery temperature is unavailable."))
+                }
+                return String(temperature)
+            case "state":
+                return self.chargeManager.automationStateCode
+            default:
+                throw XPCError.commandFailed("Unknown battery query")
             }
         })
     }
