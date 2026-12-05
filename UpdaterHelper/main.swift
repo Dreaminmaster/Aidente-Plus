@@ -117,11 +117,21 @@ private func validatePaths(_ arguments: Arguments) throws {
 
     guard arguments.targetURL.pathExtension == "app",
         arguments.replacementURL.pathExtension == "app",
+        arguments.targetURL != arguments.replacementURL,
         targetParent == replacementParent,
         approvedParent,
-        arguments.replacementURL.lastPathComponent.hasPrefix(".Aidente.update-")
+        arguments.replacementURL.lastPathComponent.hasPrefix(".Aidente.update-"),
+        Bundle(url: arguments.targetURL)?.bundleIdentifier == "com.aidente.app"
     else {
         throw UpdaterError.unsafePath
+    }
+
+    let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
+    for url in [arguments.targetURL, arguments.replacementURL] {
+        let values = try url.resourceValues(forKeys: keys)
+        guard values.isDirectory == true, values.isSymbolicLink == false else {
+            throw UpdaterError.unsafePath
+        }
     }
 }
 
@@ -180,11 +190,13 @@ let backupURL = arguments.targetURL.deletingLastPathComponent()
         ".Aidente.backup-\(UUID().uuidString).app",
         isDirectory: true
     )
+var pathsValidated = false
 var targetWasMoved = false
 var replacementWasMoved = false
 
 do {
     try validatePaths(arguments)
+    pathsValidated = true
     try validateReplacement(arguments)
     guard waitForParentToExit(arguments.parentPID) else {
         throw UpdaterError.parentDidNotExit
@@ -220,7 +232,7 @@ do {
     if targetWasMoved, fileManager.fileExists(atPath: backupURL.path) {
         try? fileManager.moveItem(at: backupURL, to: arguments.targetURL)
     }
-    if fileManager.fileExists(atPath: arguments.replacementURL.path) {
+    if pathsValidated, fileManager.fileExists(atPath: arguments.replacementURL.path) {
         try? fileManager.removeItem(at: arguments.replacementURL)
     }
 
