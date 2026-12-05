@@ -470,7 +470,22 @@ struct EnergyAppsWidget: View {
             }
         }.frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
         .overlay(alignment: .topTrailing) {
-            if showingScope { scopeOptions.padding(.top, 26) }
+            if showingScope {
+                GeometryReader { geometry in
+                    let viewport = geometry.bounds(of: .scrollView(axis: .vertical))
+                    Color.clear.allowsHitTesting(false)
+                        .overlay(alignment: .topTrailing) {
+                            scopeOptions.alignmentGuide(.top) { size in
+                                let belowHeader: CGFloat = 26
+                                if let viewport, viewport.maxY < belowHeader + size.height,
+                                   viewport.minY <= -size.height - 3 {
+                                    return size.height + 3
+                                }
+                                return -belowHeader
+                            }
+                        }
+                }
+            }
         }
         .onHover { hovering in
             hoveringList = hovering
