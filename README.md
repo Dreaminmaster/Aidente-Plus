@@ -1,6 +1,6 @@
 # Aidente-Plus
 
-独立的 MacBook 电池与充电管理项目。应用名称仍为 **Aidente**，当前公开版本 **6.2.27 / Build 51**。
+独立的 MacBook 电池与充电管理项目。应用名称仍为 **Aidente**，当前公开版本 **6.2.28 / Build 52**。
 
 基于开源 Aidente / Stasis 工作继续开发，保留 GPL-3.0 及第三方许可证。与 AppHouseKitchen、AlDente 无隶属关系；没有包含 AlDente 闭源程序、付费激活逻辑或原版素材。不宣称与 AlDente Pro 的全部功能、视觉或动画完全一致。
 
@@ -68,7 +68,7 @@ zsh script/package_dmg.sh /absolute/path/to/Aidente-Plus.dmg
 
 如需制作公证版，使用 `AIDENTE_RELEASE_BUILD=1` 运行 `BuildSupport/build_app.sh`，并将 `AIDENTE_SIGNING_IDENTITY` 设为本机有效 Developer ID Application 身份的完整名称或 SHA-1。用 ZIP 将构建好的 App 提交给 Apple 公证，将接受的票据装订回 App，再以 `AIDENTE_RELEASE_BUILD=1` 运行 `script/package_dmg.sh`。用同一份已装订的 App 生成更新 ZIP，并在最终文件上计算 SHA-256。提交发行前验证 DMG 内和 ZIP 解包后的签名、票据以及 Gatekeeper 结果。参见 [Apple 命令行公证流程](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)。
 
-安装包不含签名私钥、GitHub 令牌或用于开发的证书文件。签名内附带的公开证书属于验证 App 身份所需的信息。快捷指令已有18个动作与3个快捷入口，宿主运行验收仍待执行。
+安装包不含签名私钥、GitHub 令牌或用于开发的证书文件。签名内附带的公开证书属于验证 App 身份所需的信息。快捷指令已有 18 个动作和 3 个快捷入口。已在 macOS「快捷指令」中验证电量查询，控制类动作的宿主验收仍待执行。
 
 ## 卸载
 
