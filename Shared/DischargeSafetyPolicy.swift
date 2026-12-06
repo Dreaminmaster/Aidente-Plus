@@ -22,6 +22,10 @@ public struct DischargeSafetyPolicy: Codable, Equatable {
         var waitingForCurrentSince: Date?
         var suspendedAt: Date?
         var startingPackPercentage: Int?
+        var lastCurrentSampleAt: Date?
+        var lastNativeCurrentAmps: Double?
+        var integratedDischargeMAh: Double?
+        var integratedProgressMAh: Double?
     }
     private var session: Session?
     private var blockedTarget: Int?
@@ -93,6 +97,32 @@ public struct DischargeSafetyPolicy: Codable, Equatable {
             active.progressAt = active.progressAt?.addingTimeInterval(sleepDuration)
             active.waitingForCurrentSince = active.waitingForCurrentSince?.addingTimeInterval(sleepDuration)
             active.suspendedAt = nil
+            active.lastCurrentSampleAt = nil
+            active.lastNativeCurrentAmps = nil
+        }
+        // A gauge can revise its capacity upward during actual discharge.
+        // Integrate consecutive negative-current samples as independent
+        // evidence, without counting time asleep or unsampled intervals.
+        if let current, current < -0.08,
+           let previous = active.lastNativeCurrentAmps, previous < -0.08,
+           let previousDate = active.lastCurrentSampleAt {
+            let interval = now.timeIntervalSince(previousDate)
+            if (0..<45).contains(interval) {
+                let milliampHours = -(previous + current) / 2 * interval / 3.6
+                active.integratedDischargeMAh = (active.integratedDischargeMAh ?? 0) + milliampHours
+            }
+        }
+        active.lastNativeCurrentAmps = current
+        active.lastCurrentSampleAt = current == nil ? nil : now
+        let integratedPercent: Double
+        let currentProgress: Bool
+        if let full = active.startingFullMAh, full > 0 {
+            let accumulated = active.integratedDischargeMAh ?? 0
+            integratedPercent = accumulated / full * 100
+            currentProgress = (accumulated - (active.integratedProgressMAh ?? 0)) / full * 100 >= 0.25
+        } else {
+            integratedPercent = 0
+            currentProgress = false
         }
         let displayProgress = displayed < active.lastDisplay
         let consumed: Double
@@ -112,10 +142,11 @@ public struct DischargeSafetyPolicy: Codable, Equatable {
             active.lastDisplay = displayed
             active.lastDisplayChange = now
         }
-        if active.progressAt == nil || displayProgress || rawProgress {
+        if active.progressAt == nil || displayProgress || rawProgress || currentProgress {
             active.progressAt = now
             active.progressRaw = raw
             active.progressCurrentMAh = capacity?.current
+            active.integratedProgressMAh = active.integratedDischargeMAh
         }
         // Native firmware may delay the start. Give it this window only
         // before negative current or independent progress is observed.
@@ -130,6 +161,7 @@ public struct DischargeSafetyPolicy: Codable, Equatable {
         session = active
         let requestedDrop = Double(max(1, active.startingDisplay - target))
         let displayHasStalled = now.timeIntervalSince(active.lastDisplayChange) >= 120
+        let measuredConsumption = max(consumed, integratedPercent)
         // A pack reading is a separate scale. When both its trend and measured
         // discharge are credible, stop conservatively before the fallback
         // capacity budget. Only the system gauge can complete the request.
@@ -137,8 +169,8 @@ public struct DischargeSafetyPolicy: Codable, Equatable {
             && active.startingPackPercentage.map { $0 > target } == true
             && pack.map { $0 <= target } == true
             && current.map { $0 < -0.08 } == true
-            && consumed >= 0.5
-        let exhaustedBudget = displayHasStalled && consumed >= requestedDrop
+            && measuredConsumption >= 0.5
+        let exhaustedBudget = displayHasStalled && measuredConsumption >= requestedDrop
         let noProgress = if let requestTime = active.waitingForCurrentSince {
             now.timeIntervalSince(requestTime) >= Self.nativeStartGrace
         } else {

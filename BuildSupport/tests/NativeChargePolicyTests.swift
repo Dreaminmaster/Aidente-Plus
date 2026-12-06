@@ -188,6 +188,37 @@ final class Registers: NativeChargeRegisters {
         check(!alreadyBelow.mustStop(managed: true, dischargeRequested: true, target: 95,
             displayed: 97, raw: 94.2, now: start.addingTimeInterval(130), nativeCurrentAmps: -0.6, packPercentage: 94),
             "A pack that was already at the target did not cross it during this request")
+        var revisedGauge = DischargeSafetyPolicy()
+        _ = revisedGauge.mustStop(managed: true, dischargeRequested: true, target: 95,
+            displayed: 100, raw: 100, now: start, capacity: (4456, 4456),
+            nativeCurrentAmps: -0.57, packPercentage: 100)
+        for elapsed in stride(from: 15, through: 360, by: 15) {
+            check(!revisedGauge.mustStop(managed: true, dischargeRequested: true, target: 95,
+                displayed: 100, raw: 99, now: start.addingTimeInterval(Double(elapsed)),
+                capacity: (4495, 4503), nativeCurrentAmps: -0.57, packPercentage: 99),
+                "Repeated measured negative current establishes progress even when capacity is revised up")
+        }
+
+        var currentBudget = DischargeSafetyPolicy()
+        _ = currentBudget.mustStop(managed: true, dischargeRequested: true, target: 99,
+            displayed: 100, raw: 100, now: start, capacity: (4500, 4500), nativeCurrentAmps: -0.9)
+        for elapsed in stride(from: 15, to: 180, by: 15) {
+            check(!currentBudget.mustStop(managed: true, dischargeRequested: true, target: 99,
+                displayed: 100, raw: 100, now: start.addingTimeInterval(Double(elapsed)),
+                capacity: (4500, 4500), nativeCurrentAmps: -0.9), "The current-integrated budget has not been spent yet")
+        }
+        check(currentBudget.mustStop(managed: true, dischargeRequested: true, target: 99,
+            displayed: 100, raw: 100, now: start.addingTimeInterval(180),
+            capacity: (4500, 4500), nativeCurrentAmps: -0.9) && currentBudget.stopReason == .capacityBudget,
+            "A frozen capacity counter cannot bypass the independent current-integrated safety bound")
+
+        var interruptedCurrent = DischargeSafetyPolicy()
+        _ = interruptedCurrent.mustStop(managed: true, dischargeRequested: true, target: 99,
+            displayed: 100, raw: 100, now: start, capacity: (4500, 4500), nativeCurrentAmps: -0.9)
+        check(interruptedCurrent.mustStop(managed: true, dischargeRequested: true, target: 99,
+            displayed: 100, raw: 100, now: start.addingTimeInterval(300),
+            capacity: (4500, 4500), nativeCurrentAmps: -0.9) && interruptedCurrent.stopReason == .stalled,
+            "Discharge cannot count unsampled time as either progress or energy consumed")
         var stalled = DischargeSafetyPolicy()
         check(!stalled.mustStop(managed: true, dischargeRequested: true, target: 94, displayed: 95, raw: 94.5, now: start), "Start a one-point discharge")
         check(!stalled.mustStop(managed: true, dischargeRequested: true, target: 94, displayed: 96, raw: 94.7, now: start.addingTimeInterval(220)), "A temporary rise does not restart the progress timer")
