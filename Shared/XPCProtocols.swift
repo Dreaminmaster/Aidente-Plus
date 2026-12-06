@@ -2,6 +2,7 @@ import Foundation
 
 public enum PowerPolicyReply: String, Sendable {
     case dischargeTargetReached = "DISCHARGE_TARGET_REACHED"
+    case dischargeStoppedBelowTarget = "DISCHARGE_STOPPED_BELOW_TARGET"
 }
 
 @objc public protocol AidenteReaderProtocol {

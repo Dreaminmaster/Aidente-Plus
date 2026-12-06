@@ -148,6 +148,20 @@ final class Registers: NativeChargeRegisters {
         check(!safety.mustStop(managed: true, dischargeRequested: true, target: 94,
             displayed: 95, raw: 94, now: start.addingTimeInterval(65)) && !safety.hasCompleted(target: 95),
             "A new target starts a separate discharge")
+        var undershoot = DischargeSafetyPolicy()
+        _ = undershoot.mustStop(managed: true, dischargeRequested: true, target: 95,
+            displayed: 97, raw: 97, now: start)
+        check(!undershoot.mustStop(managed: true, dischargeRequested: true, target: 95,
+            displayed: 94, raw: .nan, now: start.addingTimeInterval(30)) && undershoot.completedBelow(target: 95),
+            "A fresh reading under the target ends discharge without requiring raw capacity")
+        undershoot = try JSONDecoder().decode(DischargeSafetyPolicy.self, from: JSONEncoder().encode(undershoot))
+        check(!undershoot.mustStop(managed: true, dischargeRequested: true, target: 95,
+            displayed: 97, raw: 94, now: start.addingTimeInterval(35)) && undershoot.completedBelow(target: 95),
+            "The daemon remembers an undershoot across a stale sample and restart")
+        let legacyCompletion = try JSONDecoder().decode(DischargeSafetyPolicy.self,
+            from: Data(#"{"completedTarget":95}"#.utf8))
+        check(legacyCompletion.hasCompleted(target: 95) && !legacyCompletion.completedBelow(target: 95),
+            "Older snapshots preserve a completed discharge without inventing an undershoot")
         var stalled = DischargeSafetyPolicy()
         check(!stalled.mustStop(managed: true, dischargeRequested: true, target: 94, displayed: 95, raw: 94.5, now: start), "Start a one-point discharge")
         check(!stalled.mustStop(managed: true, dischargeRequested: true, target: 94, displayed: 96, raw: 94.7, now: start.addingTimeInterval(220)), "A temporary rise does not restart the progress timer")

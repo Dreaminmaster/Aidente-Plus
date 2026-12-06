@@ -182,8 +182,8 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
                         NSLocalizedDescriptionKey: "无法注册系统睡眠通知，请修复控制服务"
                     ])
                 }
-                let finished = try self.applyEffectivePolicy()
-                reply(true, finished ? PowerPolicyReply.dischargeTargetReached.rawValue : nil)
+                let outcome = try self.applyEffectivePolicy()
+                reply(true, outcome?.rawValue)
             } catch {
                 self.logger.error("POWER_POLICY_FAILED \(error.localizedDescription, privacy: .public)")
                 if case SMCError.notPrivileged = error {
@@ -196,8 +196,8 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
     }
 
     @discardableResult
-    private func applyEffectivePolicy() throws -> Bool {
-        guard let policy else { return false }
+    private func applyEffectivePolicy() throws -> PowerPolicyReply? {
+        guard let policy else { return nil }
         let target = policy.effective
         if battery.usesFirmwareChargeLimit {
             let controller = FirmwareChargeLimitController(registers: SMCFirmwareLimitRegisters())
@@ -248,7 +248,7 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
         } else if !battery.capabilities.inhibitChargeControl, let nativeLimit {
             let controller = NativeChargeTransaction(registers: PowerUIChargeRegisters(client: nativeLimit))
             guard policy.managed else {
-                try restoreNativeLimit(); nativePolicy.reset(); clearDischargeSafety(); return false
+                try restoreNativeLimit(); nativePolicy.reset(); clearDischargeSafety(); return nil
             }
             let displayReading = Result { try SMCBattery.macOSPercentage() }
             let beforeSafety = dischargeSafety
@@ -316,7 +316,7 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
                 if isNewCompletion { nativePolicy.reset() }
             }
             guard let limit = nativePolicy.target(policy: nativeRequest, percentage: percentage,
-                                                   externalConnected: externalConnected) else { return false }
+                                                   externalConnected: externalConnected) else { return nil }
             if controlDefaults.data(forKey: nativePreferencesKey) == nil {
                 // Snapshot only the two preferences we own while managing, and
                 // their effective result. Missing keys must remain missing on restore.
@@ -331,11 +331,13 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
             if try controller.snapshot() != previous {
                 logger.notice("NATIVE_POLICY_APPLIED display=\(percentage) target=\(limit) chargingRequested=\(nativeRequest.effective.charging) dischargeRequested=\(!nativeRequest.effective.adapter) sleeping=\(policy.sleeping)")
             }
-            return completed && externalConnected && !policy.sleeping
+            guard completed && externalConnected && !policy.sleeping else { return nil }
+            return dischargeSafety.completedBelow(target: policy.chargeCeiling)
+                ? .dischargeStoppedBelowTarget : .dischargeTargetReached
         } else {
             try battery.applyPowerState(charging: target.charging, adapter: target.adapter)
         }
-        return false
+        return nil
     }
 
     private func clearDischargeSafety() {

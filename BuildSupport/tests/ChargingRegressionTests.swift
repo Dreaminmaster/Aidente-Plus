@@ -163,6 +163,33 @@ final class SimulatedBattery: BatteryPowerControlling {
             sailingRange: 2, automaticDischarge: true, initialize: false)
         check(afterConfirmation.adapter && !afterConfirmation.charging,
             "A late app-side sample cannot reactivate an acknowledged discharge")
+        for sailing in [false, true] {
+            for automatic in [false, true] {
+                var recovery = ChargeLimitPolicy()
+                _ = recovery.evaluate(percentage: 97, limit: 95, sailing: sailing,
+                    sailingRange: 5, automaticDischarge: automatic, initialize: true)
+                if !automatic { recovery.confirmDischargeTargetReached(belowTarget: 95) }
+                let below = recovery.evaluate(percentage: 94, limit: 95, sailing: sailing,
+                    sailingRange: 5, automaticDischarge: automatic, initialize: false)
+                check(below.adapter && below.charging && recovery.isRecoveringDischarge(to: 95),
+                      "A reporting jump past 95% reconnects and requests charging despite recharge hysteresis")
+                let arrived = recovery.evaluate(percentage: 95, limit: 95, sailing: sailing,
+                    sailingRange: 5, automaticDischarge: automatic, initialize: false)
+                check(arrived.adapter && !arrived.charging && !recovery.isRecoveringDischarge(to: 95),
+                      "The correction ends at 95% with an AC hold")
+                let ordinaryHold = recovery.evaluate(percentage: 94, limit: 95, sailing: sailing,
+                    sailingRange: 5, automaticDischarge: automatic, initialize: false)
+                check(ordinaryHold.adapter && !ordinaryHold.charging, "After correction, ordinary recharge hysteresis returns")
+            }
+        }
+        var changedTarget = ChargeLimitPolicy()
+        changedTarget.confirmDischargeTargetReached(belowTarget: 95)
+        let differentTarget = changedTarget.evaluate(percentage: 94, limit: 93, sailing: false,
+            sailingRange: 2, automaticDischarge: false, initialize: true)
+        check(differentTarget.adapter && !differentTarget.charging && !changedTarget.isRecoveringDischarge(to: 95),
+              "Changing the limit discards the old discharge correction")
+        check(PowerPolicyReply(rawValue: "DISCHARGE_STOPPED_BELOW_TARGET") == .dischargeStoppedBelowTarget,
+              "The helper reports a skipped target separately from reaching it")
         var contradiction = ChargeHoldVerification()
         _ = contradiction.sample(batteryPower: -10, isCharging: true)
         _ = contradiction.sample(batteryPower: -10, isCharging: true)

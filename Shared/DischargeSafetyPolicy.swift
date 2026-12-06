@@ -25,14 +25,17 @@ public struct DischargeSafetyPolicy: Codable, Equatable {
     private var session: Session?
     private var blockedTarget: Int?
     private var completedTarget: Int?
+    private var completedBelowTarget: Bool?
     public private(set) var stopReason: StopReason?
     public init() {}
     public var isBlocked: Bool { blockedTarget != nil }
     public func hasCompleted(target: Int) -> Bool { completedTarget == target }
+    public func completedBelow(target: Int) -> Bool { hasCompleted(target: target) && completedBelowTarget == true }
     public mutating func reset() {
         session = nil
         blockedTarget = nil
         completedTarget = nil
+        completedBelowTarget = nil
         stopReason = nil
     }
     /// True means stop and restore the captured system policy, never "complete".
@@ -55,12 +58,14 @@ public struct DischargeSafetyPolicy: Codable, Equatable {
         if blockedTarget != nil { reset() }
         if hasCompleted(target: target) { return false }
         completedTarget = nil
+        completedBelowTarget = nil
         // A valid macOS reading at or below the target ends the discharge.
         // Raw capacity is needed to guard continued draining above that target.
         let validDisplay = (0...100).contains(displayed)
         if validDisplay && displayed <= target {
             reset()
             completedTarget = target
+            completedBelowTarget = displayed < target
             return false
         }
         guard validDisplay, raw.isFinite, (1...100).contains(raw) else {

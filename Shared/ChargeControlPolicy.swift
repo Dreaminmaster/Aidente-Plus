@@ -82,12 +82,22 @@ public struct FirmwarePowerPolicy {
 public struct ChargeLimitPolicy {
     public var reachedLimit = false
     public var automaticDischargeActive = false
+    private var dischargeRecoveryTarget: Int?
 
     public init() {}
 
-    public mutating func confirmDischargeTargetReached() {
+    public mutating func confirmDischargeTargetReached(belowTarget: Int? = nil) {
         automaticDischargeActive = false
         reachedLimit = true
+        dischargeRecoveryTarget = belowTarget
+    }
+
+    public mutating func cancelDischargeRecovery() {
+        dischargeRecoveryTarget = nil
+    }
+
+    public func isRecoveringDischarge(to limit: Int) -> Bool {
+        dischargeRecoveryTarget == limit
     }
 
     public mutating func evaluate(
@@ -104,8 +114,19 @@ public struct ChargeLimitPolicy {
             reachedLimit = percentage >= (sailing ? lower : limit)
             automaticDischargeActive = automaticDischarge && percentage > limit + 1
         }
+        if !initialize && automaticDischarge && automaticDischargeActive && (1..<limit).contains(percentage) {
+            confirmDischargeTargetReached(belowTarget: limit)
+        }
         if !automaticDischarge || percentage <= limit {
             automaticDischargeActive = false
+        }
+        // A displayed percentage can skip past the target. Reconnect and
+        // request normal charging, bypassing sailing and the recharge band.
+        if let recovery = dischargeRecoveryTarget {
+            if recovery == limit && (1..<limit).contains(percentage) {
+                return (true, true)
+            }
+            cancelDischargeRecovery()
         }
         if automaticDischargeActive {
             reachedLimit = true

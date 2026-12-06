@@ -224,8 +224,17 @@ class ChargeManager {
             || abs(batteryService.metrics.batteryPower) > 1)
     }
     var chargeResumeRequested: Bool { pendingPowerRequest?.charging == true }
+    var dischargeRecoveryText: String? {
+        let target = Defaults[.chargeLimit]
+        guard operationStatus == .charging, chargeResumeRequested, limitPolicy.isRecoveringDischarge(to: target) else {
+            return nil
+        }
+        return AidenteL10n.t("放电已停止，已请求补充电量至 \(target)%",
+                             "Discharge stopped. Requested charging back to \(target)%")
+    }
     var operationStatusTitle: String {
         if controlError != nil { return AidenteL10n.t("充电控制未生效") }
+        if let dischargeRecoveryText { return dischargeRecoveryText }
         if case .discharging(let target) = operationStatus, powerFlowPending {
             return AidenteL10n.t("放电至 \(target)% · 等待实际功率确认", "Discharge to \(target)% · Verifying power flow")
         }
@@ -439,6 +448,15 @@ class ChargeManager {
             lastAutomaticDischarge = Defaults[.automaticDischarge]
         }
 
+        if !manualPauseActive, calibrationStage == .idle, !topUpActive, forceDischargeActive,
+           DischargeRequestPolicy.target(limit: chargeLimit, percentage: batteryPercentage) == nil {
+            forceDischargeActive = false
+            let crossedPreviousTarget = !stateWasCleared && (1..<chargeLimit).contains(batteryPercentage)
+                && operationStatus == .discharging(target: chargeLimit)
+            limitPolicy.confirmDischargeTargetReached(belowTarget: crossedPreviousTarget ? chargeLimit : nil)
+            recordControlTransition(reason: crossedPreviousTarget ? "dischargeStoppedBelowTarget" : "dischargeStoppedAtLimit")
+        }
+
         if manualPauseActive {
             desiredCharging = false
             desiredAdapter = true
@@ -470,26 +488,9 @@ class ChargeManager {
             let target = min(max(chargeLimit, 20), 100)
             Defaults[.forcedDischargeTarget] = target
             desiredCharging = false
-            if DischargeRequestPolicy.target(limit: target, percentage: batteryPercentage) != nil {
-                desiredAdapter = false
-                operationStatus = .discharging(target: target)
-                chargingStateReason = AidenteL10n.t(
-                    "正在放电至 \(target)%",
-                    "Discharging to \(target)%"
-                )
-            } else {
-                recordControlTransition(reason: "dischargeTargetReached")
-                forceDischargeActive = false
-                manualPauseActive = false
-                Defaults[.manualPauseActive] = false
-                limitPolicy = ChargeLimitPolicy()
-                desiredAdapter = true
-                operationStatus = .paused
-                chargingStateReason = AidenteL10n.t(
-                    "已达到 \(target)% 的放电目标",
-                    "The \(target)% discharge target has been reached"
-                )
-            }
+            desiredAdapter = false
+            operationStatus = .discharging(target: target)
+            chargingStateReason = AidenteL10n.t("正在放电至 \(target)%", "Discharging to \(target)%")
         } else {
             let target = limitPolicy.evaluate(
                 percentage: batteryPercentage, limit: chargeLimit,
@@ -713,13 +714,21 @@ class ChargeManager {
                     guard pendingPowerRequest == request else { continue }
                     clearControlErrors()
                     batteryService.scheduleSinglePoll()
-                    if response == .dischargeTargetReached, !request.adapter, !isSystemSleeping,
+                    if let response, !request.adapter, !isSystemSleeping,
                        calibrationStage == .idle, case .discharging(let target) = operationStatus,
-                       target == request.chargeCeiling {
+                       target == request.chargeCeiling, target == Defaults[.chargeLimit] {
+                        let below = response == .dischargeStoppedBelowTarget
+                        let control = batteryService.controlState
+                        if below && control.batteryPercentage > target {
+                            // The daemon already ended the discharge. Wait for
+                            // the scheduled poll to catch up to its reading.
+                            powerDischargeVerified = false
+                            return
+                        }
                         forceDischargeActive = false
-                        limitPolicy.confirmDischargeTargetReached()
-                        evaluate(controlState: batteryService.controlState)
-                        recordControlTransition(reason: "dischargeTargetReached")
+                        limitPolicy.confirmDischargeTargetReached(belowTarget: below ? target : nil)
+                        evaluate(controlState: control)
+                        recordControlTransition(reason: below ? "dischargeStoppedBelowTarget" : "dischargeTargetReached")
                         if pendingPowerRequest != request { continue }
                     }
                     if changed { schedulePowerVerification(request, preserveVerifiedHold: preserveHold) }
@@ -975,6 +984,7 @@ class ChargeManager {
 
     func startTopUp() {
         guard !SystemCalibrationService.shared.isActive else { return }
+        limitPolicy.cancelDischargeRecovery()
         cancelCalibration(reevaluate: false)
         forceDischargeActive = false
         manualPauseActive = false
@@ -991,6 +1001,7 @@ class ChargeManager {
 
     func startCalibration() {
         guard !SystemCalibrationService.shared.isActive else { return }
+        limitPolicy.cancelDischargeRecovery()
         Defaults[.systemCalibrationRecovery] = false
         Defaults[.calibrationOriginalLimit] = Defaults[.chargeLimit]
         Defaults[.calibrationHoldUntil] = 0
@@ -1014,6 +1025,7 @@ class ChargeManager {
 
     func pauseCharging() {
         guard !SystemCalibrationService.shared.isActive else { return }
+        limitPolicy.cancelDischargeRecovery()
         setTopUpActive(false)
         forceDischargeActive = false
         cancelCalibration(reevaluate: false)
@@ -1024,6 +1036,7 @@ class ChargeManager {
 
     func resumeNormalManagement() {
         guard !SystemCalibrationService.shared.isActive else { return }
+        limitPolicy.cancelDischargeRecovery()
         if Defaults[.manageCharging], !safetyStopReason.isEmpty { clearDischargeNotice() }
         setTopUpActive(false)
         forceDischargeActive = false
@@ -1035,6 +1048,7 @@ class ChargeManager {
 
     func startDischarge(to target: Int) {
         guard !SystemCalibrationService.shared.isActive else { return }
+        limitPolicy.cancelDischargeRecovery()
         if Defaults[.manageCharging], !safetyStopReason.isEmpty { clearDischargeNotice() }
         let target = min(100, max(20, target))
         Defaults[.chargeLimit] = target

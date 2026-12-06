@@ -127,6 +127,7 @@ class MenuViewModel {
     var calibrationActive: Bool { chargeManager.calibrationStage != .idle }
     var operationStatusText: String { chargeManager.operationStatusTitle }
     var powerFlowPending: Bool { chargeManager.powerFlowPending }
+    var dischargeRecoveryText: String? { chargeManager.dischargeRecoveryText }
     var chargeResumeRequested: Bool { chargeManager.chargeResumeRequested }
     var controlErrorText: String? { chargeManager.controlError }
     var dischargeProtectionNotice: String? { chargeManager.dischargeProtectionNotice }

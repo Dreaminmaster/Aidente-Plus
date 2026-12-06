@@ -104,6 +104,7 @@ struct PopoverStatusExplanation: View {
         if viewModel.heatProtectionActive {
             return AidenteL10n.t("充电因温度保护暂停；降温并满足保护等待时间后恢复。", "Charging paused for heat protection. It resumes after cooling and the protection interval.")
         }
+        if let recovery = viewModel.dischargeRecoveryText { return recovery }
         if viewModel.sailingActive {
             return AidenteL10n.t("充电已暂停，允许电量自然浮动；降至\(max(20, limit - sailingRange))%时恢复充电，充至\(limit)%再暂停。", "Charging paused. It resumes at \(max(20, limit - sailingRange))% and stops again at \(limit)%.")
         }
