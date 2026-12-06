@@ -162,6 +162,32 @@ final class Registers: NativeChargeRegisters {
             from: Data(#"{"completedTarget":95}"#.utf8))
         check(legacyCompletion.hasCompleted(target: 95) && !legacyCompletion.completedBelow(target: 95),
             "Older snapshots preserve a completed discharge without inventing an undershoot")
+        var packEndpoint = DischargeSafetyPolicy()
+        let begun = packEndpoint.mustStop(managed: true, dischargeRequested: true, target: 95,
+            displayed: 100, raw: 100, now: start, capacity: (4532, 4532),
+            nativeCurrentAmps: -0.62, packPercentage: 100)
+        check(!begun, "A fresh pack reading above the requested level permits bounded discharge")
+        let above = packEndpoint.mustStop(managed: true, dischargeRequested: true, target: 95,
+            displayed: 100, raw: 95.8, now: start.addingTimeInterval(500), capacity: (4350, 4548),
+            nativeCurrentAmps: -0.61, packPercentage: 96)
+        check(!above, "A pack reading above the endpoint cannot stop discharge early")
+        let checkpoint = try JSONEncoder().encode(packEndpoint)
+        let inconsistent = packEndpoint.mustStop(managed: true, dischargeRequested: true, target: 95,
+            displayed: 100, raw: 95.4, now: start.addingTimeInterval(530), capacity: (4341, 4548),
+            nativeCurrentAmps: 0.2, packPercentage: 95)
+        check(!inconsistent, "The hardware endpoint requires negative measured current")
+        packEndpoint = try JSONDecoder().decode(DischargeSafetyPolicy.self, from: checkpoint)
+        check(packEndpoint.mustStop(managed: true, dischargeRequested: true, target: 95,
+            displayed: 100, raw: 95.4, now: start.addingTimeInterval(530), capacity: (4341, 4548),
+            nativeCurrentAmps: -0.61, packPercentage: 95) && packEndpoint.stopReason == .packReachedTarget
+            && !packEndpoint.hasCompleted(target: 95),
+            "The observed pack transition stops active discharge without claiming 95% on macOS")
+        var alreadyBelow = DischargeSafetyPolicy()
+        _ = alreadyBelow.mustStop(managed: true, dischargeRequested: true, target: 95,
+            displayed: 97, raw: 95, now: start, nativeCurrentAmps: -0.6, packPercentage: 95)
+        check(!alreadyBelow.mustStop(managed: true, dischargeRequested: true, target: 95,
+            displayed: 97, raw: 94.2, now: start.addingTimeInterval(130), nativeCurrentAmps: -0.6, packPercentage: 94),
+            "A pack that was already at the target did not cross it during this request")
         var stalled = DischargeSafetyPolicy()
         check(!stalled.mustStop(managed: true, dischargeRequested: true, target: 94, displayed: 95, raw: 94.5, now: start), "Start a one-point discharge")
         check(!stalled.mustStop(managed: true, dischargeRequested: true, target: 94, displayed: 96, raw: 94.7, now: start.addingTimeInterval(220)), "A temporary rise does not restart the progress timer")

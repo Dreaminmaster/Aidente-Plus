@@ -5,7 +5,7 @@ import Foundation
 public struct DischargeSafetyPolicy: Codable, Equatable {
     public static let nativeStartGrace: TimeInterval = 8 * 60
     public enum StopReason: String, Codable {
-        case invalidReading, capacityBudget, stalled, previousStop
+        case invalidReading, packReachedTarget, capacityBudget, stalled, previousStop
     }
     private struct Session: Codable, Equatable {
         var target: Int
@@ -21,6 +21,7 @@ public struct DischargeSafetyPolicy: Codable, Equatable {
         var progressCurrentMAh: Double?
         var waitingForCurrentSince: Date?
         var suspendedAt: Date?
+        var startingPackPercentage: Int?
     }
     private var session: Session?
     private var blockedTarget: Int?
@@ -43,7 +44,7 @@ public struct DischargeSafetyPolicy: Codable, Equatable {
                                   displayed: Int, raw: Double, now: Date,
                                   capacity: (current: Double, full: Double)? = nil,
                                   nativeCurrentAmps: Double? = nil,
-                                  suspended: Bool = false) -> Bool {
+                                  suspended: Bool = false, packPercentage: Int? = nil) -> Bool {
         guard managed && dischargeRequested else { reset(); return false }
         if suspended {
             if session?.target == target, session?.suspendedAt == nil {
@@ -73,13 +74,15 @@ public struct DischargeSafetyPolicy: Codable, Equatable {
             stopReason = .invalidReading
             return true
         }
+        let pack = packPercentage.flatMap { (0...100).contains($0) ? $0 : nil }
         let current = nativeCurrentAmps.flatMap { $0.isFinite ? $0 : nil }
         if session?.target != target {
             session = Session(target: target, startingDisplay: displayed, startingRaw: raw,
                 lastDisplay: displayed, lastDisplayChange: now, progressRaw: raw, progressAt: now,
                 startingCurrentMAh: capacity?.current, startingFullMAh: capacity?.full,
                 progressCurrentMAh: capacity?.current,
-                waitingForCurrentSince: current.map { $0 >= -0.08 } == true ? now : nil)
+                waitingForCurrentSince: current.map { $0 >= -0.08 } == true ? now : nil,
+                startingPackPercentage: pack)
         }
         guard var active = session else { return false }
         if let suspendedAt = active.suspendedAt {
@@ -126,17 +129,28 @@ public struct DischargeSafetyPolicy: Codable, Equatable {
         }
         session = active
         let requestedDrop = Double(max(1, active.startingDisplay - target))
-        let exhaustedBudget = now.timeIntervalSince(active.lastDisplayChange) >= 120 && consumed >= requestedDrop
+        let displayHasStalled = now.timeIntervalSince(active.lastDisplayChange) >= 120
+        // A pack reading is a separate scale. When both its trend and measured
+        // discharge are credible, stop conservatively before the fallback
+        // capacity budget. Only the system gauge can complete the request.
+        let packReachedTarget = displayHasStalled
+            && active.startingPackPercentage.map { $0 > target } == true
+            && pack.map { $0 <= target } == true
+            && current.map { $0 < -0.08 } == true
+            && consumed >= 0.5
+        let exhaustedBudget = displayHasStalled && consumed >= requestedDrop
         let noProgress = if let requestTime = active.waitingForCurrentSince {
             now.timeIntervalSince(requestTime) >= Self.nativeStartGrace
         } else {
             now.timeIntervalSince(active.progressAt ?? now) >= 300
         }
-        if exhaustedBudget || noProgress {
-            blockedTarget = target
-            stopReason = exhaustedBudget ? .capacityBudget : .stalled
-            return true
-        }
-        return false
+        let reason: StopReason?
+        if packReachedTarget { reason = .packReachedTarget }
+        else if exhaustedBudget { reason = .capacityBudget }
+        else { reason = noProgress ? .stalled : nil }
+        guard let reason else { return false }
+        blockedTarget = target
+        stopReason = reason
+        return true
     }
 }

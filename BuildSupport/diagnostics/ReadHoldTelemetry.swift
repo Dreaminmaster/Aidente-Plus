@@ -29,7 +29,7 @@ if let current = registry?["CurrentCapacity"] as? Int,
    let maximum = registry?["MaxCapacity"] as? Int, maximum > 0, (0...maximum).contains(current) {
     output["registryPercent"] = Int((Double(current) / Double(maximum) * 100).rounded())
 }
-if let gauge = pack?["StateOfCharge"] as? Int, (0...100).contains(gauge) {
+if let gauge = SystemBatteryReading.packStateOfCharge(in: pack) {
     output["packStateOfCharge"] = gauge
 }
 if let fullyCharged = registry?["FullyCharged"] as? Bool {

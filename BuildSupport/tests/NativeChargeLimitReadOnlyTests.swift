@@ -40,6 +40,11 @@ import IOKit.ps
         precondition(SystemBatteryReading.packTemperature(in: ["Temperature": 2529]) == 25.29)
         precondition(SystemBatteryReading.packTemperature(in: ["Temperature": 0, "VirtualTemperature": 2512]) == 25.12)
         precondition(SystemBatteryReading.packTemperature(in: ["Temperature": true, "VirtualTemperature": 80_000]) == nil)
+        precondition(SystemBatteryReading.packStateOfCharge(in: ["StateOfCharge": 95]) == 95)
+        precondition(SystemBatteryReading.packStateOfCharge(in: ["StateOfCharge": false]) == nil)
+        precondition(SystemBatteryReading.packStateOfCharge(in: ["StateOfCharge": 95.4]) == nil)
+        precondition(SystemBatteryReading.packStateOfCharge(in: ["StateOfCharge": 101]) == nil)
+        precondition(SystemBatteryReading.packStateOfCharge(in: ["CurrentCapacity": 100]) == nil)
         let registered = NativeChargeRegistration.parse("""
             Battery level limits:
             (
@@ -78,6 +83,7 @@ import IOKit.ps
         print("8 raw capacity pair checks passed; live current/full=\(String(describing: liveCapacity))")
         let pack = SystemBatteryReading.packData(service: battery)
         print("3 pack temperature checks passed; live pack temperature=\(String(describing: SystemBatteryReading.packTemperature(in: pack)))")
+        print("5 independent battery-pack charge checks passed; live pack percentage=\(String(describing: SystemBatteryReading.packStateOfCharge(in: pack)))")
         let registrations = NativeChargeRegistration.read()
         print("7 active registration checks passed; live registration=\(String(describing: registrations?.map(\.percentage))), EOC=\(String(describing: registrations?.map(\.isEndOfCharge)))")
     }

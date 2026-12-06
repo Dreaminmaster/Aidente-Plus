@@ -141,6 +141,13 @@ public struct SMCBattery: Sendable, BatteryPowerControlling {
         return (Double(capacity.current), Double(capacity.full))
     }
 
+    public static func packStateOfCharge() -> Int? {
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
+        guard service != 0 else { return nil }
+        defer { IOObjectRelease(service) }
+        return SystemBatteryReading.packStateOfCharge(in: SystemBatteryReading.packData(service: service))
+    }
+
     public static func macOSPercentage() throws -> Int {
         try macOSPercentage(powerSource: SystemBatteryReading.powerSource())
     }

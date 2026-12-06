@@ -281,11 +281,13 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
             let beforeSafety = dischargeSafety
             let rawCapacity = target.adapter ? nil : (try? SMCBattery.rawCapacity())
             let batteryCurrent = target.adapter ? nil : (try? SMCBattery.getCurrent())
+            let packPercentage = target.adapter ? nil : SMCBattery.packStateOfCharge()
             let raw = rawCapacity.map { min(100, max(0, $0.current / $0.full * 100)) } ?? .nan
             let safetyStop = dischargeSafety.mustStop(managed: policy.managed,
                 dischargeRequested: !policy.adapter, target: policy.chargeCeiling,
                 displayed: (try? displayReading.get()) ?? -1, raw: raw, now: Date(),
-                capacity: rawCapacity, nativeCurrentAmps: batteryCurrent, suspended: policy.sleeping)
+                capacity: rawCapacity, nativeCurrentAmps: batteryCurrent, suspended: policy.sleeping,
+                packPercentage: packPercentage)
             if dischargeSafety != beforeSafety {
                 controlDefaults.set(try JSONEncoder().encode(dischargeSafety), forKey: dischargeSafetyKey)
                 guard controlDefaults.synchronize() else { throw CocoaError(.fileWriteUnknown) }
@@ -295,15 +297,16 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
                 let current = batteryCurrent.map { String($0) } ?? "unavailable"
                 let rawCurrent = rawCapacity.map { String($0.current) } ?? "unavailable"
                 let rawFull = rawCapacity.map { String($0.full) } ?? "unavailable"
+                let pack = packPercentage.map(String.init) ?? "unavailable"
                 let cause = (dischargeSafety.stopReason ?? .previousStop).rawValue
-                logger.error("DISCHARGE_SAFETY_EVIDENCE target=\(policy.chargeCeiling, privacy: .public) display=\(display, privacy: .public) rawCurrentMAh=\(rawCurrent, privacy: .public) rawFullMAh=\(rawFull, privacy: .public) currentA=\(current, privacy: .public) cause=\(cause, privacy: .public)")
+                logger.error("DISCHARGE_SAFETY_EVIDENCE target=\(policy.chargeCeiling, privacy: .public) display=\(display, privacy: .public) pack=\(pack, privacy: .public) rawCurrentMAh=\(rawCurrent, privacy: .public) rawFullMAh=\(rawFull, privacy: .public) currentA=\(current, privacy: .public) cause=\(cause, privacy: .public)")
                 self.policy = nil
                 nativePolicy.reset()
                 // Restoring the system's old limit can immediately re-request
                 // draining if that limit is below the current battery level.
                 // Keep the blocked intent and stop at the live level instead.
                 if let percentage = try? displayReading.get(),
-                   dischargeSafety.stopReason == .capacityBudget || dischargeSafety.stopReason == .stalled {
+                   [.packReachedTarget, .capacityBudget, .stalled].contains(dischargeSafety.stopReason) {
                     let held: Bool
                     do {
                         try controller.set(percentage)

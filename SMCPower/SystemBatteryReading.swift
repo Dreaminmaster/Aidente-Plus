@@ -79,6 +79,13 @@ public enum SystemBatteryReading {
         return nil
     }
 
+    public static func packStateOfCharge(in data: [String: Any]?) -> Int? {
+        guard let raw = data?["StateOfCharge"] as? NSNumber,
+              CFGetTypeID(raw) == CFNumberGetTypeID(),
+              let percentage = Int(exactly: raw.doubleValue), (0...100).contains(percentage) else { return nil }
+        return percentage
+    }
+
     public static func packTemperature(in data: [String: Any]?) -> Double? {
         for key in ["Temperature", "VirtualTemperature"] {
             guard let raw = data?[key] as? NSNumber, CFGetTypeID(raw) == CFNumberGetTypeID(),

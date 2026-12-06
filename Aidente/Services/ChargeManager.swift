@@ -743,12 +743,17 @@ class ChargeManager {
                     guard pendingPowerRequest == request else { continue }
                     if error.localizedDescription.contains("DISCHARGE_SAFETY_STOP") {
                         let detail = error.localizedDescription
-                        let reason = ["invalidReading", "capacityBudget", "stalled", "previousStop"]
+                        let reason = ["invalidReading", "packReachedTarget", "capacityBudget", "stalled", "previousStop"]
                             .first { detail.contains("DISCHARGE_SAFETY_STOP [\($0)]") }
                             .flatMap(DischargeSafetyPolicy.StopReason.init(rawValue:))
                         dischargeProtectionReason = reason
                         let explanation: String
                         switch reason {
+                        case .packReachedTarget:
+                            explanation = AidenteL10n.t(
+                                "电池组读数到达目标，macOS 电量尚未更新。已停止主动放电，避免继续下降。",
+                                "The battery pack reached the target while the macOS percentage lagged. Active discharge stopped to avoid draining further."
+                            )
                         case .capacityBudget:
                             explanation = AidenteL10n.t("原始容量已达到安全放电预算，系统电量尚未到点。", "Raw capacity reached the safety budget before the displayed charge reached the target.")
                         case .stalled:
