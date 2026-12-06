@@ -1,11 +1,38 @@
 import Foundation
+import IOKit
 import smc_power
-import SMCKit
-let v = try SMCBattery.getVoltage(), a = try SMCBattery.getCurrent()
-let av = try SMCAdapter.getVoltage(), aa = try SMCAdapter.getCurrent()
-let output: [String: Any] = ["timestamp":ISO8601DateFormatter().string(from: Date()),
-    "displayPercent":try SMCBattery.macOSPercentage(),"rawPercent":try SMCBattery.firmwarePercentageExact(),
-    "externalConnected":try SMCBattery.externalPowerConnected(),
-    "temperatureC":(try? SMCBattery.temperatureCelsius()) ?? -1,"batteryW":v*a,"adapterW":av*aa,"batteryA":a,
-    "forcedDischargeRegister":(try? SMCBattery.probe().getForceDischarging()) ?? false,"ledRegister":(try? SMCAdapter.probe().getMagSafeLEDState().rawValue) ?? 255,"nativeLimit":try NativeChargeLimit().read().limit]
-print(String(data: try JSONSerialization.data(withJSONObject: output, options: .sortedKeys), encoding:.utf8)!)
+
+let voltage = try SMCBattery.getVoltage()
+let current = try SMCBattery.getCurrent()
+let adapterVoltage = try? SMCAdapter.getVoltage()
+let adapterCurrent = try? SMCAdapter.getCurrent()
+let raw = try? SMCBattery.rawCapacity()
+let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
+let registry = SystemBatteryReading.registrySnapshot(service: service)
+if service != 0 { IOObjectRelease(service) }
+
+var output: [String: Any] = [
+    "timestamp": ISO8601DateFormatter().string(from: Date()),
+    "displayPercent": try SMCBattery.macOSPercentage(),
+    "externalConnected": try SMCBattery.externalPowerConnected(),
+    "batteryW": voltage * current,
+    "batteryA": current,
+]
+if let raw, raw.full > 0 {
+    output["rawPercent"] = raw.current / raw.full * 100
+    output["rawCurrentMAh"] = raw.current
+    output["rawFullMAh"] = raw.full
+}
+if let adapterVoltage, let adapterCurrent { output["adapterW"] = adapterVoltage * adapterCurrent }
+if let charging = registry?["IsCharging"] as? Bool { output["systemReportsCharging"] = charging }
+if let temperature = try? SMCBattery.temperatureCelsius() { output["temperatureC"] = temperature }
+if let forcedDischarge = try? SMCBattery.probe().getForceDischarging() { output["forcedDischargeRegister"] = forcedDischarge }
+if let led = try? SMCAdapter.probe().getMagSafeLEDState() { output["ledRegister"] = led.rawValue }
+if let limit = try? NativeChargeLimit().read() {
+    output["nativeLimit"] = limit.limit
+    output["nativeLimitEnabled"] = limit.enabled
+}
+if let registrations = NativeChargeRegistration.read() {
+    output["activeNativeLimits"] = registrations.map(\.percentage)
+}
+print(String(decoding: try JSONSerialization.data(withJSONObject: output, options: .sortedKeys), as: UTF8.self))
