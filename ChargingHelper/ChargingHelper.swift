@@ -89,6 +89,30 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
         watchdog = timer
     }
 
+    // Register on the daemon's main run loop. All policy access stays on
+    // the serial power queue, with the watchdog available if events are missed.
+    func observeDischargeTarget() -> Bool {
+        guard let source = IOPSNotificationCreateRunLoopSource({ context in
+            guard let context else { return }
+            let helper = Unmanaged<ChargingHelper>.fromOpaque(context).takeUnretainedValue()
+            helper.queue.async { helper.checkDischargeTarget() }
+        }, Unmanaged.passUnretained(self).toOpaque())?.takeRetainedValue() else {
+            logger.error("POWER_SOURCE_NOTIFICATIONS_UNAVAILABLE")
+            return false
+        }
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        return true
+    }
+
+    private func checkDischargeTarget() {
+        guard let policy, policy.managed, !policy.sleeping, !policy.adapter,
+              !battery.usesFirmwareChargeLimit, !battery.capabilities.inhibitChargeControl, nativeLimit != nil,
+              !dischargeSafety.hasCompleted(target: policy.chargeCeiling),
+              let percentage = try? SMCBattery.macOSPercentage(), percentage <= policy.chargeCeiling,
+              (try? SMCBattery.externalPowerConnected()) == true else { return }
+        reconcile(reason: "dischargeTargetNotification", nativeDisplay: percentage)
+    }
+
     // Runs on the same serial queue as every SMC write. Acknowledge sleep only
     // after the write and readback, not after enqueueing an asynchronous XPC call.
     private func powerEvent(_ message: UInt32, argument: UnsafeMutableRawPointer?) {
@@ -196,7 +220,7 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
     }
 
     @discardableResult
-    private func applyEffectivePolicy() throws -> PowerPolicyReply? {
+    private func applyEffectivePolicy(nativeDisplay: Int? = nil) throws -> PowerPolicyReply? {
         guard let policy else { return nil }
         let target = policy.effective
         if battery.usesFirmwareChargeLimit {
@@ -250,7 +274,10 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
             guard policy.managed else {
                 try restoreNativeLimit(); nativePolicy.reset(); clearDischargeSafety(); return nil
             }
-            let displayReading = Result { try SMCBattery.macOSPercentage() }
+            let displayReading = Result {
+                if let nativeDisplay { return nativeDisplay }
+                return try SMCBattery.macOSPercentage()
+            }
             let beforeSafety = dischargeSafety
             let rawCapacity = target.adapter ? nil : (try? SMCBattery.rawCapacity())
             let batteryCurrent = target.adapter ? nil : (try? SMCBattery.getCurrent())
@@ -370,7 +397,7 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
         controlDefaults.synchronize()
     }
 
-    private func reconcile(reason: String) {
+    private func reconcile(reason: String, nativeDisplay: Int? = nil) {
         do {
             if let owner = policyOwnerUID,
                !ConsoleSessionPolicy.mayControl(caller: owner, console: ConsoleSessionPolicy.consoleUID) {
@@ -387,7 +414,7 @@ final class ChargingHelper: NSObject, AidenteControlProtocol {
                 policyOwnerUID = nil
                 logger.notice("CONSOLE_SESSION_RELEASED reset=\(self.resetOnDisconnect)")
             }
-            try applyEffectivePolicy()
+            try applyEffectivePolicy(nativeDisplay: nativeDisplay)
             try applyLEDPolicy()
             if let policy, reason != "watchdog" {
                 logger.notice("POWER_EVENT \(reason, privacy: .public) charging=\(policy.effective.charging) adapter=\(policy.effective.adapter)")

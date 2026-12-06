@@ -9,6 +9,7 @@ let adapterCurrent = try? SMCAdapter.getCurrent()
 let raw = try? SMCBattery.rawCapacity()
 let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
 let registry = SystemBatteryReading.registrySnapshot(service: service)
+let pack = SystemBatteryReading.packData(service: service)
 if service != 0 { IOObjectRelease(service) }
 
 var output: [String: Any] = [
@@ -24,6 +25,16 @@ if let raw, raw.full > 0 {
     output["rawFullMAh"] = raw.full
 }
 if let adapterVoltage, let adapterCurrent { output["adapterW"] = adapterVoltage * adapterCurrent }
+if let current = registry?["CurrentCapacity"] as? Int,
+   let maximum = registry?["MaxCapacity"] as? Int, maximum > 0, (0...maximum).contains(current) {
+    output["registryPercent"] = Int((Double(current) / Double(maximum) * 100).rounded())
+}
+if let gauge = pack?["StateOfCharge"] as? Int, (0...100).contains(gauge) {
+    output["packStateOfCharge"] = gauge
+}
+if let fullyCharged = registry?["FullyCharged"] as? Bool {
+    output["systemReportsFullyCharged"] = fullyCharged
+}
 if let charging = registry?["IsCharging"] as? Bool { output["systemReportsCharging"] = charging }
 if let temperature = try? SMCBattery.temperatureCelsius() { output["temperatureC"] = temperature }
 if let forcedDischarge = try? SMCBattery.probe().getForceDischarging() { output["forcedDischargeRegister"] = forcedDischarge }

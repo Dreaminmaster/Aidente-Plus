@@ -234,4 +234,7 @@ if localService {
 listener.delegate = delegate
 listener.resume()
 
+if helper.observeDischargeTarget() {
+    CFRunLoopRun()
+}
 dispatchMain()
