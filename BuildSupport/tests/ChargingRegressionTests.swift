@@ -205,6 +205,27 @@ final class SimulatedBattery: BatteryPowerControlling {
         progress.update(requested: true, target: 89, capacity: nil, batteryPower: -10, date: now, now: now)
         check(progress.watts == -10 && progress.consumedMilliampHours == nil,
               "Measured power is still visible when raw capacity is missing")
+        var displayLag = DischargeProgress()
+        func recordDisplay(_ percentage: Int, _ capacity: Int, at elapsed: Double, full: Int = 4500, power: Double = -8) {
+            let sample = now.addingTimeInterval(elapsed)
+            displayLag.update(requested: true, target: 95, capacity: capacity, batteryPower: power,
+                              date: sample, now: sample, displayedPercentage: percentage, fullCapacity: full)
+        }
+        recordDisplay(100, 4521, at: 0)
+        recordDisplay(100, 4480, at: 120)
+        check(displayLag.laggingSystemPercentage == nil, "A small capacity correction is not a lag warning")
+        recordDisplay(100, 4470, at: 121, full: 4540)
+        check(displayLag.laggingSystemPercentage == 100, "The gauge can lag while measured capacity drops during discharge")
+        recordDisplay(100, 4470, at: 122, power: 5)
+        check(displayLag.laggingSystemPercentage == nil, "Do not label a charging sample as discharge lag")
+        recordDisplay(99, 4450, at: 130)
+        check(displayLag.laggingSystemPercentage == nil, "A reported percentage change restarts the lag observation")
+        recordDisplay(99, 4400, at: 251)
+        check(displayLag.laggingSystemPercentage == 99, "Lag can be identified after a later percentage change")
+        displayLag.update(requested: true, target: 95, capacity: 4400, batteryPower: -8,
+                          date: now.addingTimeInterval(251), now: now.addingTimeInterval(280),
+                          displayedPercentage: 99, fullCapacity: 4500)
+        check(displayLag.laggingSystemPercentage == nil, "A stale sample cannot sustain a lag warning")
         var resumeFlow = ChargeResumeVerification()
         check(resumeFlow.sample(percentage: 90, target: 95, batteryPower: 0, isCharging: false) == .pending, "A resume request is not proof of charging")
         _ = resumeFlow.sample(percentage: 90, target: 95, batteryPower: 0, isCharging: false)

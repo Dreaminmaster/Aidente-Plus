@@ -232,7 +232,7 @@ class ChargeManager {
         if let request = pendingPowerRequest, request.adapter, powerFlowPending {
             return request.charging
                 ? AidenteL10n.t("等待系统恢复充电", "Waiting for macOS to resume charging")
-                : AidenteL10n.t("暂停供电状态待确认", "Verifying charging hold and power flow")
+                : AidenteL10n.t("等待确认停充和适配器供电", "Verifying charge hold and adapter power")
         }
         if operationStatus == .monitoring, Defaults[.manageCharging],
            !AidenteRuntime.isUIPreview, !batteryService.adapterMetrics.adapterConnected {

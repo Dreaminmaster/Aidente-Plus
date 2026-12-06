@@ -104,8 +104,10 @@ class MenuViewModel {
         } ?? ""
         let hardware = hasHardwarePercentage
             ? AidenteL10n.t(" · 硬件容量换算\(hardwarePercentage)%", " · hardware-capacity ratio \(hardwarePercentage)%") : ""
-        return AidenteL10n.t("实测放电 \(power) W", "Measured discharge \(power) W") + hardware + measuredLoss
-            + AidenteL10n.t("。系统百分比可能暂未更新。", ". The system percentage may update later.")
+        let lag = dischargeProgress.laggingSystemPercentage.map {
+            AidenteL10n.t("。系统电量仍显示 \($0)%，正在等待系统读数更新。", ". macOS still reports \($0)%; waiting for its reading to update.")
+        } ?? ""
+        return AidenteL10n.t("实测放电 \(power) W", "Measured discharge \(power) W") + hardware + measuredLoss + lag
     }
     var dischargeRequested: Bool {
         if case .discharging = chargeManager.operationStatus { return true }
@@ -273,7 +275,8 @@ class MenuViewModel {
         let percentage = metrics.batteryPercentage
         dischargeProgress.update(requested: dischargeRequested, target: Defaults[.chargeLimit],
             capacity: metrics.rawCurrentCapacityMilliampHours, batteryPower: metrics.batteryPower,
-            date: batteryService.lastPowerSampleDate, now: Date())
+            date: batteryService.lastPowerSampleDate, now: Date(), displayedPercentage: percentage,
+            fullCapacity: metrics.rawFullCapacityMilliampHours)
         hardwarePercentage = metrics.hardwareBatteryPercentage
         hasHardwarePercentage = metrics.hasHardwarePercentage
         batteryCurrent = metrics.batteryCurrent
